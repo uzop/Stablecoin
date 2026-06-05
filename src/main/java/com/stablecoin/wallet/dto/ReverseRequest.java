@@ -8,5 +8,8 @@ public class ReverseRequest {
     @NotBlank
     private String originalTransactionId;
 
+    @NotBlank
+    private String userId;
+
     private String reason;
 }

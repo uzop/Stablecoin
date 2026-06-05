@@ -81,8 +81,8 @@ public class WalletController {
     @PostMapping("/refund")
     public ResponseEntity<WalletTransaction> refund(@Valid @RequestBody ReverseRequest request) {
         log.info("Received refund request for transaction: {}", request.getOriginalTransactionId());
-        WalletTransaction refundTx = walletService.refund(request);
-        return ResponseEntity.ok(refundTx);
+        WalletTransaction tx = walletService.refund(request);
+        return ResponseEntity.ok(tx);
     }
 
     //RECONCILIATION

@@ -31,6 +31,6 @@ public class SecurityConfig {
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder(12); // Strength 12 is recommended
+        return new BCryptPasswordEncoder(12);
     }
 }

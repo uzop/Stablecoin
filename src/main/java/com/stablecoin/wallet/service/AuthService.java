@@ -27,8 +27,8 @@ public class AuthService {
             throw new IllegalArgumentException("Invalid email or password");
         }
 
-       //  Optional: Enforce KYC
-//         if (!user.isKycCompleted()) throw new IllegalStateException("KYC not completed");
+       //Enforce KYC
+         if (!user.isKycCompleted()) throw new IllegalStateException("KYC not completed");
 
         return jwtUtil.generateToken(user.getId(), user.getEmail());
     }

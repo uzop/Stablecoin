@@ -8,7 +8,9 @@ import com.stablecoin.wallet.model.*;
 import com.stablecoin.wallet.repository.LedgerRepository;
 import com.stablecoin.wallet.repository.OutboxRepository;
 import com.stablecoin.wallet.repository.TransactionRepository;
+import com.stablecoin.wallet.repository.UserRepository;
 import com.stablecoin.wallet.util.JsonUtils;
+import io.github.resilience4j.ratelimiter.RateLimiterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -30,11 +32,14 @@ public class WalletService {
     private final TransactionRepository txRepo;
     private final OutboxRepository outboxRepo;
     private final KafkaTemplate<String, Object> kafkaTemplate;
+    private final RateLimiterRegistry rateLimiterRegistry;
+    private final UserRepository userRepository;
 
     //DEPOSIT
 
     @Transactional
     public WalletTransaction deposit(DepositRequest req) {
+        checkRateLimitAndKyc(req.getUserId());
         if (txRepo.existsByExternalReference(req.getExternalRef())) {
             log.info("Idempotent deposit detected for ref: {}", req.getExternalRef());
             return txRepo.findByExternalReference(req.getExternalRef()).orElseThrow();
@@ -61,6 +66,7 @@ public class WalletService {
     //WITHDRAWAL
     @Transactional
     public WalletTransaction withdraw(WithdrawRequest req) {
+        checkRateLimitAndKyc(req.getUserId());
         if (txRepo.existsByExternalReference(req.getExternalRef())) {
             return txRepo.findByExternalReference(req.getExternalRef()).orElseThrow();
         }
@@ -96,6 +102,7 @@ public class WalletService {
     //CURRENCY CONVERSION
     @Transactional
     public WalletTransaction convert(ConvertRequest req) {
+        checkRateLimitAndKyc(req.getUserId());
         // Lock source currency account
         ledgerRepo.findForUpdate(req.getUserId(), req.getFromCurrency());
 
@@ -129,6 +136,8 @@ public class WalletService {
     //REVERSAL
     @Transactional
     public WalletTransaction reverse(ReverseRequest req) {
+        checkRateLimitAndKyc(req.getUserId());
+
         WalletTransaction original = txRepo.findById(req.getOriginalTransactionId())
                 .orElseThrow(() -> new IllegalArgumentException("Original transaction not found"));
 
@@ -137,7 +146,7 @@ public class WalletService {
         }
 
         // Lock the affected accounts for safety
-        ledgerRepo.findForUpdate(original.getUserId(), Currency.valueOf(original.getSourceCurrency()));
+        ledgerRepo.findForUpdate(req.getUserId(), Currency.valueOf(original.getSourceCurrency()));
 
         String reversalTxId = UUID.randomUUID().toString();
         List<LedgerEntry> originalEntries = ledgerRepo.findByTransactionId(original.getId());
@@ -151,7 +160,7 @@ public class WalletService {
                     null);
         }
 
-        WalletTransaction reversal = createAndSaveTransaction(reversalTxId, original.getUserId(),
+        WalletTransaction reversal = createAndSaveTransaction(reversalTxId, req.getUserId(),
                 TransactionType.REVERSAL,
                 Currency.valueOf(original.getSourceCurrency()),
                 original.getAmount(),
@@ -171,6 +180,7 @@ public class WalletService {
     //REFUND
     @Transactional
     public WalletTransaction refund(ReverseRequest req) {
+        checkRateLimitAndKyc(req.getUserId());
         // Reuse reversal logic - Refund is essentially a reversal with different type
         WalletTransaction reversal = reverse(req);
 
@@ -259,6 +269,22 @@ public class WalletService {
         event.setEventType(eventType);
         event.setPayload(JsonUtils.toJson(payload));
         outboxRepo.save(event);
+    }
+
+    private void checkRateLimitAndKyc(String userId) {
+        // Rate Limiting
+        var rateLimiter = rateLimiterRegistry.rateLimiter("wallet-api");
+        if (!rateLimiter.acquirePermission()) {
+            throw new IllegalStateException("Rate limit exceeded. Please try again later.");
+        }
+
+        // KYC Check
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+
+        if (!user.isKycCompleted()) {
+            throw new IllegalStateException("KYC verification required before performing this transaction");
+        }
     }
 
 

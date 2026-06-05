@@ -1,0 +1,52 @@
+spring:
+  application:
+    name: stablecoin-wallet-test
+
+  # H2 In-Memory Database (Fast for tests)
+  datasource:
+    url: jdbc:h2:mem:wallettestdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: create-drop     # Auto create schema and drop after test
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+        format_sql: true
+        show_sql: false
+
+  # Enable schema.sql and data.sql for tests
+  sql:
+    init:
+      mode: always
+      encoding: UTF-8
+
+  # Disable Kafka during tests
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      bootstrap-servers: localhost:9092
+    consumer:
+      bootstrap-servers: localhost:9092
+
+server:
+  port: 0   # Random port for tests
+
+# Logging - Good for debugging tests
+logging:
+  level:
+    com.wallet: DEBUG
+    org.springframework: WARN
+    org.hibernate.SQL: DEBUG
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+
+# Disable Rate Limiter in tests
+resilience4j:
+  ratelimiter:
+    instances:
+      wallet-transactions:
+        limit-for-period: 1000
+        limit-refresh-period: 1s
