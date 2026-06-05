@@ -37,11 +37,13 @@ public interface LedgerRepository extends JpaRepository<LedgerEntry, String> {
 
     @Modifying
     @Query("UPDATE Account a SET " +
-            "a.ledgerBalance = a.ledgerBalance + :delta, " +
-            "a.availableBalance = a.availableBalance + :delta, " +
+            "a.ledgerBalance = a.ledgerBalance + :deltaLedger, " +
+            "a.lockedBalance = a.lockedBalance + :deltaLocked, " +
+            "a.availableBalance = a.ledgerBalance + :deltaLedger - a.lockedBalance - :deltaLocked, " +
             "a.updatedAt = CURRENT_TIMESTAMP " +
             "WHERE a.id.userId = :userId AND a.id.currency = :currency")
-    void adjustBalance(@Param("userId") String userId,
-                       @Param("currency") Currency currency,
-                       @Param("delta") BigDecimal delta);
+    void adjustBalances(@Param("userId") String userId,
+                        @Param("currency") Currency currency,
+                        @Param("deltaLedger") BigDecimal deltaLedger,
+                        @Param("deltaLocked") BigDecimal deltaLocked);
 }
