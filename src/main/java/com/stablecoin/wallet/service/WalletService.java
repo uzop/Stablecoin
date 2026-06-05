@@ -5,10 +5,7 @@ import com.stablecoin.wallet.dto.DepositRequest;
 import com.stablecoin.wallet.dto.ReverseRequest;
 import com.stablecoin.wallet.dto.WithdrawRequest;
 import com.stablecoin.wallet.model.*;
-import com.stablecoin.wallet.repository.LedgerRepository;
-import com.stablecoin.wallet.repository.OutboxRepository;
-import com.stablecoin.wallet.repository.TransactionRepository;
-import com.stablecoin.wallet.repository.UserRepository;
+import com.stablecoin.wallet.repository.*;
 import com.stablecoin.wallet.util.JsonUtils;
 import io.github.resilience4j.ratelimiter.RateLimiterRegistry;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +31,7 @@ public class WalletService {
     private final KafkaTemplate<String, Object> kafkaTemplate;
     private final RateLimiterRegistry rateLimiterRegistry;
     private final UserRepository userRepository;
+    private final AccountRepository accountRepo;
 
     //DEPOSIT
 
@@ -66,29 +64,27 @@ public class WalletService {
     //WITHDRAWAL
     @Transactional
     public WalletTransaction withdraw(WithdrawRequest req) {
-        checkRateLimitAndKyc(req.getUserId());
         if (txRepo.existsByExternalReference(req.getExternalRef())) {
             return txRepo.findByExternalReference(req.getExternalRef()).orElseThrow();
         }
 
-        // Strong pessimistic locking to prevent double-spending
+        checkRateLimitAndKyc(req.getUserId());
         ledgerRepo.findForUpdate(req.getUserId(), req.getCurrency());
 
-        AccountId accountId = AccountId.of(req.getUserId(), req.getCurrency());
-        BigDecimal currentBalance = getBalance(accountId);
+        BigDecimal available = getAvailableBalance(req.getUserId(), req.getCurrency());
 
-        if (currentBalance.compareTo(req.getAmount()) < 0) {
-            throw new IllegalStateException("Insufficient balance for withdrawal");
+        if (available.compareTo(req.getAmount()) < 0) {
+            throw new IllegalStateException("Insufficient available balance for withdrawal");
         }
 
         String txId = UUID.randomUUID().toString();
 
         // Double-entry
         createLedgerEntry(txId, req.getUserId(), req.getCurrency(), req.getAmount().negate(),
-                "Withdrawal", req.getExternalRef());        // Debit user
+                "Withdrawal", req.getExternalRef());   // Debit user
 
         createLedgerEntry(txId, "SYSTEM", req.getCurrency(), req.getAmount(),
-                "Withdrawal destination", req.getExternalRef());    // Credit external
+                "Withdrawal destination", req.getExternalRef());   // Credit external
 
         WalletTransaction tx = createAndSaveTransaction(txId, req.getUserId(),
                 TransactionType.WITHDRAWAL, req.getCurrency(), req.getAmount(),
@@ -106,21 +102,20 @@ public class WalletService {
         // Lock source currency account
         ledgerRepo.findForUpdate(req.getUserId(), req.getFromCurrency());
 
-        AccountId fromAccount = AccountId.of(req.getUserId(), req.getFromCurrency());
-        BigDecimal currentBalance = getBalance(fromAccount);
+        BigDecimal available = getAvailableBalance(req.getUserId(), req.getFromCurrency());
 
-        if (currentBalance.compareTo(req.getAmount()) < 0) {
-            throw new IllegalStateException("Insufficient balance for conversion");
+        if (available.compareTo(req.getAmount()) < 0) {
+            throw new IllegalStateException("Insufficient available balance for conversion");
         }
 
         BigDecimal toAmount = req.getAmount().multiply(req.getRate());
         String txId = UUID.randomUUID().toString();
 
         createLedgerEntry(txId, req.getUserId(), req.getFromCurrency(), req.getAmount().negate(),
-                "Conversion out: " + req.getFromCurrency() + "->" + req.getToCurrency(), null);
+                "Conversion out", null);
 
         createLedgerEntry(txId, req.getUserId(), req.getToCurrency(), toAmount,
-                "Conversion in: " + req.getFromCurrency() + "->" + req.getToCurrency(), null);
+                "Conversion in", null);
 
         WalletTransaction tx = createAndSaveTransaction(txId, req.getUserId(),
                 TransactionType.CONVERSION, req.getFromCurrency(), req.getAmount(),
@@ -232,10 +227,11 @@ public class WalletService {
         return tx;
     }
 
-
     //HELPER METHODS
     private void createLedgerEntry(String txId, String userId, Currency currency,
                                    BigDecimal amount, String description, String externalRef) {
+
+        // 1. Immutable audit entry (Source of Truth)
         LedgerEntry entry = new LedgerEntry();
         entry.setTransactionId(txId);
         entry.setAccountId(AccountId.of(userId, currency));
@@ -243,6 +239,16 @@ public class WalletService {
         entry.setDescription(description);
         entry.setExternalRef(externalRef);
         ledgerRepo.save(entry);
+
+        // 2. Update materialized balances (NEW - Available + Ledger)
+        adjustMaterializedBalance(userId, currency, amount);
+    }
+
+    /**
+     * Updates both ledger_balance and available_balance atomically
+     */
+    private void adjustMaterializedBalance(String userId, Currency currency, BigDecimal delta) {
+        ledgerRepo.adjustBalance(userId, currency, delta);
     }
 
     private WalletTransaction createAndSaveTransaction(String id, String userId, TransactionType type,
@@ -288,12 +294,37 @@ public class WalletService {
     }
 
 
-    public BigDecimal getBalance(String userId, Currency currency) {
+    /**
+     * Returns AVAILABLE balance - what the user can actually spend right now
+     */
+    public BigDecimal getAvailableBalance(String userId, Currency currency) {
+        Account account = accountRepo.findById(AccountId.of(userId, currency))
+                .orElseGet(() -> createNewAccount(userId, currency));
+        return account.getAvailableBalance();
+    }
+
+    /**
+     * Returns LEDGER balance - immutable sum from ledger entries
+     */
+    public BigDecimal getLedgerBalance(String userId, Currency currency) {
         return ledgerRepo.sumAmountByAccountId(userId, currency);
     }
 
-    private BigDecimal getBalance(AccountId accountId) {
-        return ledgerRepo.sumAmountByAccountId(accountId);
+    /**
+     * Returns full account with ledger, available and locked balances
+     */
+    public Account getAccount(String userId, Currency currency) {
+        return accountRepo.findById(AccountId.of(userId, currency))
+                .orElseGet(() -> createNewAccount(userId, currency));
+    }
+
+    private Account createNewAccount(String userId, Currency currency) {
+        Account account = new Account();
+        account.setId(AccountId.of(userId, currency));
+        account.setLedgerBalance(BigDecimal.ZERO);
+        account.setAvailableBalance(BigDecimal.ZERO);
+        account.setLockedBalance(BigDecimal.ZERO);
+        return accountRepo.save(account);
     }
 
     public List<LedgerEntry> getAuditTrail(String userId) {
@@ -301,18 +332,14 @@ public class WalletService {
     }
 
 
-    public Map<Currency, BigDecimal> getAllBalances(String userId) {
+    public Map<Currency, BigDecimal> getAllAvailableBalances(String userId) {
         Map<Currency, BigDecimal> balances = new HashMap<>();
-
-        // Query balances for all supported currencies
-        for (Currency currency : Currency.values()) {
-            BigDecimal balance = getBalance(userId, currency);
-            if (balance.compareTo(BigDecimal.ZERO) != 0) {
-                balances.put(currency, balance);
+        for (Currency c : Currency.values()) {
+            BigDecimal bal = getAvailableBalance(userId, c);
+            if (bal.compareTo(BigDecimal.ZERO) != 0) {
+                balances.put(c, bal);
             }
         }
-
-        log.info("Retrieved all balances for user: {} | Currencies: {}", userId, balances.keySet());
         return balances;
     }
 }

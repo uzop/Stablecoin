@@ -6,6 +6,7 @@ import com.stablecoin.wallet.model.LedgerEntry;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -33,4 +34,14 @@ public interface LedgerRepository extends JpaRepository<LedgerEntry, String> {
     List<LedgerEntry> findByTransactionId(String transactionId);
 
     List<LedgerEntry> findByExternalRef(String externalRef);
+
+    @Modifying
+    @Query("UPDATE Account a SET " +
+            "a.ledgerBalance = a.ledgerBalance + :delta, " +
+            "a.availableBalance = a.availableBalance + :delta, " +
+            "a.updatedAt = CURRENT_TIMESTAMP " +
+            "WHERE a.id.userId = :userId AND a.id.currency = :currency")
+    void adjustBalance(@Param("userId") String userId,
+                       @Param("currency") Currency currency,
+                       @Param("delta") BigDecimal delta);
 }

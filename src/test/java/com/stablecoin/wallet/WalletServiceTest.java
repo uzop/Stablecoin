@@ -61,7 +61,7 @@ class WalletServiceTest {
 		assertEquals(TransactionStatus.COMPLETED, tx.getStatus());
 		assertEquals(TransactionType.DEPOSIT, tx.getType());
 
-		BigDecimal balance = walletService.getBalance(userId, Currency.USD);
+		BigDecimal balance = walletService.getAvailableBalance(userId, Currency.USD);
 		assertEquals(0, new BigDecimal("5000.00").compareTo(balance));
 	}
 
@@ -79,7 +79,7 @@ class WalletServiceTest {
 		WalletTransaction tx = walletService.withdraw(wd);
 
 		assertEquals(TransactionType.WITHDRAWAL, tx.getType());
-		assertEquals(0, new BigDecimal("1250.00").compareTo(walletService.getBalance(userId, Currency.USD)));
+		assertEquals(0, new BigDecimal("1250.00").compareTo(walletService.getAvailableBalance(userId, Currency.USD)));
 	}
 
 	@Test
@@ -109,8 +109,8 @@ class WalletServiceTest {
 		WalletTransaction tx = walletService.convert(conv);
 
 		assertEquals(TransactionType.CONVERSION, tx.getType());
-		assertEquals(0, new BigDecimal("600").compareTo(walletService.getBalance(userId, Currency.USD)));
-		assertEquals(0, new BigDecimal("368").compareTo(walletService.getBalance(userId, Currency.EUR)));
+		assertEquals(0, new BigDecimal("600").compareTo(walletService.getAvailableBalance(userId, Currency.USD)));
+		assertEquals(0, new BigDecimal("368").compareTo(walletService.getAvailableBalance(userId, Currency.EUR)));
 	}
 
 	@Test
@@ -127,7 +127,7 @@ class WalletServiceTest {
 		WalletTransaction reversal = walletService.reverse(rev);
 
 		assertEquals(TransactionStatus.REVERSED, reversal.getStatus());
-		assertEquals(0, BigDecimal.ZERO.compareTo(walletService.getBalance(userId, Currency.USD)));
+		assertEquals(0, BigDecimal.ZERO.compareTo(walletService.getAvailableBalance(userId, Currency.USD)));
 	}
 
 	@Test
@@ -159,7 +159,7 @@ class WalletServiceTest {
 		);
 
 		assertEquals(TransactionType.RECONCILIATION, rec.getType());
-		assertEquals(0, new BigDecimal("5200").compareTo(walletService.getBalance(userId, Currency.USD)));
+		assertEquals(0, new BigDecimal("5200").compareTo(walletService.getAvailableBalance(userId, Currency.USD)));
 	}
 
 	@Test
@@ -177,7 +177,7 @@ class WalletServiceTest {
 		walletService.deposit(createDepositRequest("dep009", new BigDecimal("1000")));
 		walletService.deposit(createDepositRequest("dep010", new BigDecimal("200000"), Currency.NGN));
 
-		Map<Currency, BigDecimal> balances = walletService.getAllBalances(userId);
+		Map<Currency, BigDecimal> balances = walletService.getAllAvailableBalances(userId);
 
 		assertTrue(balances.containsKey(Currency.USD));
 		assertTrue(balances.containsKey(Currency.NGN));

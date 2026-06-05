@@ -1,6 +1,7 @@
 package com.stablecoin.wallet.controller;
 
 import com.stablecoin.wallet.dto.*;
+import com.stablecoin.wallet.model.Account;
 import com.stablecoin.wallet.model.Currency;
 import com.stablecoin.wallet.model.LedgerEntry;
 import com.stablecoin.wallet.model.WalletTransaction;
@@ -60,23 +61,6 @@ public class WalletController {
         return ResponseEntity.ok(reversal);
     }
 
-    //BALANCE QUERIES
-    @GetMapping("/balance/{userId}/{currency}")
-    public ResponseEntity<BigDecimal> getBalance(
-            @PathVariable String userId,
-            @PathVariable Currency currency) {
-
-        BigDecimal balance = walletService.getBalance(userId, currency);
-        log.info("Balance query - User: {} | Currency: {} | Balance: {}", userId, currency, balance);
-        return ResponseEntity.ok(balance);
-    }
-
-    @GetMapping("/balances/{userId}")
-    public ResponseEntity<Map<Currency, BigDecimal>> getAllBalances(@PathVariable String userId) {
-        Map<Currency, BigDecimal> balances = walletService.getAllBalances(userId);
-        return ResponseEntity.ok(balances);
-    }
-
     //REFUND
     @PostMapping("/refund")
     public ResponseEntity<WalletTransaction> refund(@Valid @RequestBody ReverseRequest request) {
@@ -110,6 +94,30 @@ public class WalletController {
     @GetMapping("/health")
     public ResponseEntity<String> health() {
         return ResponseEntity.ok("Wallet Service is running - " + Instant.now());
+    }
+
+    @GetMapping("/balance/available/{userId}/{currency}")
+    public ResponseEntity<BigDecimal> getAvailableBalance(
+            @PathVariable String userId, @PathVariable Currency currency) {
+        return ResponseEntity.ok(walletService.getAvailableBalance(userId, currency));
+    }
+
+    @GetMapping("/balance/ledger/{userId}/{currency}")
+    public ResponseEntity<BigDecimal> getLedgerBalance(
+            @PathVariable String userId, @PathVariable Currency currency) {
+        return ResponseEntity.ok(walletService.getLedgerBalance(userId, currency));
+    }
+
+    @GetMapping("/account/{userId}/{currency}")
+    public ResponseEntity<Account> getAccountDetails(
+            @PathVariable String userId, @PathVariable Currency currency) {
+        return ResponseEntity.ok(walletService.getAccount(userId, currency));
+    }
+
+    @GetMapping("/balances/available/{userId}")
+    public ResponseEntity<Map<Currency, BigDecimal>> getAllAvailableBalances(@PathVariable String userId) {
+        Map<Currency, BigDecimal> balances = walletService.getAllAvailableBalances(userId);
+        return ResponseEntity.ok(balances);
     }
 
 }

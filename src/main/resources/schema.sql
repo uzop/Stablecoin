@@ -15,11 +15,15 @@ CREATE TABLE IF NOT EXISTS users (
 
 -- 2. Accounts Table (Embedded AccountId)
 CREATE TABLE IF NOT EXISTS accounts (
-    user_id         VARCHAR(50) NOT NULL,
-    currency        VARCHAR(10) NOT NULL,
-    balance         NUMERIC(20, 8) DEFAULT 0.00000000,
-    created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    user_id             VARCHAR(50) NOT NULL,
+    currency            VARCHAR(10) NOT NULL,
+
+    ledger_balance      NUMERIC(20, 8) DEFAULT 0.00000000,
+    available_balance   NUMERIC(20, 8) DEFAULT 0.00000000,
+    locked_balance      NUMERIC(20, 8) DEFAULT 0.00000000,
+
+    created_at          TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at          TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (user_id, currency),
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -90,6 +94,9 @@ CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 
 -- Outbox
 CREATE INDEX IF NOT EXISTS idx_outbox_processed ON outbox_events(processed) WHERE processed = FALSE;
+
+-- Index for fast balance lookups
+CREATE INDEX IF NOT EXISTS idx_accounts_user_currency ON accounts(user_id, currency);
 
 -- COMMENTS
 
